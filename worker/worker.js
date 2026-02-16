@@ -1,4 +1,3 @@
-
 /**
  * Advanced OSINT Search Worker
  * Security: Input Sanitization (Protects against Injection)
@@ -19,19 +18,33 @@ const USER_AGENTS = [
 
 const getRandomAgent = () => USER_AGENTS[Math.floor(Math.random() * USER_AGENTS.length)];
 
+// Enhanced Browser Headers
+const BROWSER_HEADERS = {
+    "Upgrade-Insecure-Requests": "1",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+    "Accept-Encoding": "gzip, deflate, br",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Site": "none",
+    "Sec-Fetch-User": "?1",
+    "Cache-Control": "max-age=0"
+};
+
 async function smartFetch(url) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), CONFIG.TIMEOUT_MS);
 
     try {
         const res = await fetch(url, {
-            method: "GET", // GET is more reliable than HEAD for limiting false negatives
+            method: "GET",
             headers: {
-                "User-Agent": getRandomAgent(),
-                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
-                "Accept-Language": "en-US,en;q=0.5",
-                "Referer": "https://www.google.com/" // Makes traffic look organic
+                ...BROWSER_HEADERS,
+                "User-Agent": getRandomAgent(), // Specific rotation
+                "Referer": new URL(url).origin + "/" // Self-referer often helps
             },
+            redirect: "follow",
             signal: controller.signal
         });
         clearTimeout(timeoutId);
@@ -56,11 +69,9 @@ const PLATFORMS = [
         name: "Reddit",
         url: "https://reddit.com/",
         check: async (username) => {
-            // Reddit JSON API is much more reliable than HTML scraping
             const url = `https://www.reddit.com/user/${username}/about.json`;
             try {
                 const res = await smartFetch(url);
-                // If JSON returns data, user exists. 404 or {error: 404} means not found.
                 if (res.status === 200) return { exists: true, url: `https://www.reddit.com/user/${username}/` };
             } catch { }
             return { exists: false, url: `https://www.reddit.com/user/${username}/` };
@@ -70,19 +81,15 @@ const PLATFORMS = [
         name: "Twitch",
         url: "https://twitch.tv/",
         check: async (username) => {
+            // Mobile endpoint is lighter
             const url = `https://m.twitch.tv/${username}`;
             const res = await smartFetch(url);
-            // Twitch returns 200 for 404s on mobile. Check for specific meta tag that indicates a valid channel.
-            // Valid channels usually have an og:description or similar.
-            // Setup: If 200, check content.
             if (res.status !== 200) return { exists: false, url: `https://twitch.tv/${username}` };
 
             const text = await res.text();
-            // "twitch.tv" in title or schema often indicates generic page if specific logic fails.
-            // Better detection: Search for "channel-header__user" or specific script data.
-            // Simple fallback: If text contains "content=\"Twitch\"", it might be the home page if redirected.
-            // Only mark found if we find the username in the title or unique ID.
-            const exists = text.includes(`"name":"${username}"`) || text.includes(`content="${username}`);
+            // Expanded checks for "cam" or other short names that might return generic pages
+            // "channel-header" usually exists on mobile profiles
+            const exists = text.includes(`"name":"${username}"`) || text.includes(`content="${username}`) || text.includes("channel-header");
             return { exists, url: `https://twitch.tv/${username}` };
         }
     },
@@ -101,30 +108,39 @@ const PLATFORMS = [
         name: "Roblox",
         url: "https://roblox.com/",
         check: async (username) => {
-            // Roblox API is robust
-            const api = `https://users.roblox.com/v1/users/search?keyword=${username}&limit=10`;
-            const res = await smartFetch(api);
-            const data = await res.json();
-            const found = data.data && data.data.some(u => u.name.toLowerCase() === username.toLowerCase());
-            const user = found ? data.data.find(u => u.name.toLowerCase() === username.toLowerCase()) : null;
-            return {
-                exists: !!found,
-                url: found ? `https://www.roblox.com/users/${user.id}/profile` : `https://www.roblox.com/search/users?keyword=${username}`
-            };
+            // Strict Username Check API - solves "cam" search issue
+            try {
+                const api = "https://users.roblox.com/v1/usernames/users";
+                const res = await fetch(api, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "User-Agent": getRandomAgent()
+                    },
+                    body: JSON.stringify({
+                        usernames: [username],
+                        excludeBannedUsers: false
+                    })
+                });
+                const data = await res.json();
+                if (data.data && data.data.length > 0) {
+                    // Exact match found
+                    const user = data.data[0];
+                    return { exists: true, url: `https://www.roblox.com/users/${user.id}/profile` };
+                }
+                return { exists: false, url: `https://www.roblox.com/search/users?keyword=${username}` };
+            } catch {
+                return { exists: false, url: "", error: "API Error" };
+            }
         }
     },
     {
         name: "TikTok",
         url: "https://tiktok.com/",
         check: async (username) => {
-            // TikTok is aggressive with bot protection. 
-            // We assume usage of the embed or mobile web view is slightly easier.
             const url = `https://www.tiktok.com/@${username}`;
             const res = await smartFetch(url);
             if (res.status !== 200) return { exists: false, url };
-            // TikTok can be tricky. Status 200 is usually good, but check for "not found" text just in case.
-            // const text = await res.text();
-            // if (text.includes("Couldn't find this account")) return { exists: false, url };
             return { exists: true, url };
         }
     },
@@ -134,23 +150,14 @@ const PLATFORMS = [
         check: async (username) => {
             const url = `https://www.instagram.com/${username}/`;
             const res = await smartFetch(url);
-            // Instagram returns 200 for Login Page (False Positive).
-            // If it redirects to login, the URL will change or content will have "Log In".
-            // BUT strict fetch might not show URL change if handled internally.
             if (res.status !== 200) return { exists: false, url };
-
             const text = await res.text();
-            // If title says "Login", it's a redirect (fail/protected).
-            // If title says "Page Not Found", it's a 404.
+
             if (text.includes("<title>Instagram</title>")) return { exists: false, url, error: "Login Wall" };
             if (text.includes("Page Not Found")) return { exists: false, url };
 
-            // If we get here, it might be a profile IF we are lucky, but usually IG blocks bots.
-            // We often get a login wall. To define "False Negative" (User says "Opposite"), 
-            // maybe they exist but we say missing? 
-            // If we hit login wall, we can't know. Mark as "Error" or "Potentially Found"?
-            // Let's mark as Found ONLY if we see specific metadata.
-            const exists = text.includes(`content="Instagram photos and videos"`) || text.includes(`@${username}`);
+            // "mainProfileCard" or specific metadata usually indicates a real profile
+            const exists = text.includes(`content="Instagram photos and videos"`) || text.includes(`@${username}`) || text.includes("mainProfileCard");
             return { exists, url };
         }
     },
@@ -161,10 +168,7 @@ const PLATFORMS = [
             const url = `https://open.spotify.com/user/${username}`;
             const res = await smartFetch(url);
             if (res.status !== 200) return { exists: false, url };
-
             const text = await res.text();
-            // Spotify redirects 404 to a generic page or error page with 200 OK sometimes?
-            // Look for "Page not found" or "error"
             if (text.includes("Page not found") || text.includes("Something went wrong")) return { exists: false, url };
             return { exists: true, url };
         }
@@ -176,17 +180,10 @@ const PLATFORMS = [
             const url = `https://www.pinterest.com/${username}/`;
             const res = await smartFetch(url);
             if (res.status !== 200) return { exists: false, url };
-
             const text = await res.text();
-            // Pinterest generic home page check
-            if (text.includes(`<meta name="pinterest-app:app_name" content="Pinterest" />`) && !text.includes(`@${username}`)) {
-                // If it's just the generic home page without user specific data, it's a redirect/404
-                // Hard to distinguish without deeper parsing.
-                // Check for specific profile meta
-            }
-            // "input class" often indicates login/signup flow (missing user)
-            // Verified users usually have <meta property="og:type" content="profile" />
-            const exists = text.includes('property="og:type" content="profile"');
+
+            // Check for profile type
+            const exists = text.includes('property="og:type" content="profile"') || text.includes(`"username":"${username}"`);
             return { exists, url };
         }
     },
@@ -215,13 +212,10 @@ const PLATFORMS = [
             const url = `https://syndication.twitter.com/srv/timeline-profile/screen-name/${username}`;
             try {
                 const res = await smartFetch(url);
-                // Syndication returns 404 if user doesn't exist
                 if (res.status === 404) return { exists: false, url: `https://x.com/${username}` };
                 if (res.status !== 200) return { exists: false, url: `https://x.com/${username}` };
 
-                // Double check content just in case
                 const text = await res.text();
-                // Empty body or specific error?
                 if (text.length < 100) return { exists: false, url: `https://x.com/${username}` };
 
                 return { exists: true, url: `https://x.com/${username}` };
@@ -237,8 +231,8 @@ const PLATFORMS = [
             const url = `https://www.youtube.com/@${username}`;
             const res = await smartFetch(url);
             if (res.status !== 200) return { exists: false, url };
-
             const text = await res.text();
+            // YouTube 404 detection
             if (text.includes("404 Not Found") || text.includes("This page isn't available")) return { exists: false, url };
             return { exists: true, url };
         }
@@ -291,12 +285,22 @@ const PLATFORMS = [
         url: "https://guns.lol/",
         check: async (username) => {
             const url = `https://guns.lol/${username}`;
-            const res = await smartFetch(url);
-            if (res.status !== 200) return { exists: false, url };
-            const text = await res.text();
-            // Bio sites often have a specific 404 text or redirect.
-            if (text.includes("Page not found") || text.includes("Username not found")) return { exists: false, url };
-            return { exists: true, url };
+            try {
+                const res = await smartFetch(url);
+                if (res.status === 404) return { exists: false, url };
+
+                // If blocked, assume protected and let user check manually (marked as Error/Protected)
+                if (res.status === 403 || res.status === 401 || res.status === 503) {
+                    return { exists: false, url, error: "Protected" };
+                }
+
+                const text = await res.text();
+                // Guns.lol specific 404 content
+                if (text.includes("Claim this username") || text.includes("Username not found")) return { exists: false, url };
+                return { exists: true, url };
+            } catch {
+                return { exists: false, url, error: "Error" };
+            }
         }
     }
 ];
