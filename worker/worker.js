@@ -188,7 +188,7 @@ export default {
 
         const url = new URL(request.url);
 
-        if (url.pathname === "/search") {
+        if (url.pathname === "/search" || (url.pathname === "/" && url.searchParams.has("username"))) {
             const username = url.searchParams.get("username");
             const platformsParam = url.searchParams.get("platforms");
 

@@ -1,4 +1,4 @@
-const WORKER_URL = "https://searchdert-api.werewould4.workers.dev/";
+const WORKER_URL = "https://searchdert-api.werewould4.workers.dev/search";
 const PLATFORMS = ["GitHub", "Reddit", "Steam", "Twitch", "Instagram", "Roblox", "TikTok", "Spotify", "Pinterest", "Twitter/X", "SoundCloud", "Dev.to"];
 
 document.addEventListener("DOMContentLoaded", () => {
