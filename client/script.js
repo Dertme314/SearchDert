@@ -1,5 +1,5 @@
 const WORKER_URL = "https://searchdert-api.werewould4.workers.dev/search";
-const PLATFORMS = ["GitHub", "Reddit", "Steam", "Twitch", "Instagram", "Roblox", "TikTok", "Spotify", "Pinterest", "Twitter/X", "SoundCloud", "Dev.to"];
+const PLATFORMS = ["GitHub", "Reddit", "Steam", "Twitch", "Instagram", "Roblox", "TikTok", "Spotify", "Pinterest", "Twitter/X", "SoundCloud", "Dev.to", "YouTube", "Vimeo", "Patreon", "Linktree", "About.me", "guns.lol"];
 
 document.addEventListener("DOMContentLoaded", () => {
     // Reactive Background: Track Mouse
@@ -90,18 +90,20 @@ document.addEventListener("DOMContentLoaded", () => {
 
         results.forEach(r => {
             const div = document.createElement("div");
-            div.className = "result-card";
+            // Add status class directly to the card for styling
+            const statusClass = r.exists ? "status-found" : (r.error ? "status-error" : "status-missing");
+            div.className = `result-card ${statusClass}`;
 
-            const badgeClass = r.exists ? "found" : (r.error ? "error" : "not-found");
-            const badgeText = r.exists ? "FOUND" : (r.error ? "ERROR" : "NOT FOUND");
-            const linkColor = r.exists ? "var(--accent)" : "var(--muted)";
+            const badgeText = r.exists ? "FOUND" : (r.error ? "ERROR" : "MISSING");
 
             div.innerHTML = `
-                <div class="result-info">
+                <div class="card-header">
                     <span class="platform-name">${r.platform}</span>
-                    <a href="${r.url}" target="_blank" class="result-link" style="color: ${linkColor}">${r.url}</a>
+                    <span class="badge">${badgeText}</span>
                 </div>
-                <div class="badge ${badgeClass}">${badgeText}</div>
+                <div class="card-body">
+                    <a href="${r.url}" target="_blank" class="result-link">${r.url}</a>
+                </div>
             `;
             resultsContainer.appendChild(div);
         });

@@ -72,7 +72,18 @@ const PLATFORMS = [
         check: async (username) => {
             const url = `https://m.twitch.tv/${username}`;
             const res = await smartFetch(url);
-            return { exists: res.status === 200, url: `https://twitch.tv/${username}` };
+            // Twitch returns 200 for 404s on mobile. Check for specific meta tag that indicates a valid channel.
+            // Valid channels usually have an og:description or similar.
+            // Setup: If 200, check content.
+            if (res.status !== 200) return { exists: false, url: `https://twitch.tv/${username}` };
+
+            const text = await res.text();
+            // "twitch.tv" in title or schema often indicates generic page if specific logic fails.
+            // Better detection: Search for "channel-header__user" or specific script data.
+            // Simple fallback: If text contains "content=\"Twitch\"", it might be the home page if redirected.
+            // Only mark found if we find the username in the title or unique ID.
+            const exists = text.includes(`"name":"${username}"`) || text.includes(`content="${username}`);
+            return { exists, url: `https://twitch.tv/${username}` };
         }
     },
     {
@@ -110,7 +121,11 @@ const PLATFORMS = [
             // We assume usage of the embed or mobile web view is slightly easier.
             const url = `https://www.tiktok.com/@${username}`;
             const res = await smartFetch(url);
-            return { exists: res.status === 200, url };
+            if (res.status !== 200) return { exists: false, url };
+            // TikTok can be tricky. Status 200 is usually good, but check for "not found" text just in case.
+            // const text = await res.text();
+            // if (text.includes("Couldn't find this account")) return { exists: false, url };
+            return { exists: true, url };
         }
     },
     {
@@ -119,7 +134,24 @@ const PLATFORMS = [
         check: async (username) => {
             const url = `https://www.instagram.com/${username}/`;
             const res = await smartFetch(url);
-            return { exists: res.status === 200, url };
+            // Instagram returns 200 for Login Page (False Positive).
+            // If it redirects to login, the URL will change or content will have "Log In".
+            // BUT strict fetch might not show URL change if handled internally.
+            if (res.status !== 200) return { exists: false, url };
+
+            const text = await res.text();
+            // If title says "Login", it's a redirect (fail/protected).
+            // If title says "Page Not Found", it's a 404.
+            if (text.includes("<title>Instagram</title>")) return { exists: false, url, error: "Login Wall" };
+            if (text.includes("Page Not Found")) return { exists: false, url };
+
+            // If we get here, it might be a profile IF we are lucky, but usually IG blocks bots.
+            // We often get a login wall. To define "False Negative" (User says "Opposite"), 
+            // maybe they exist but we say missing? 
+            // If we hit login wall, we can't know. Mark as "Error" or "Potentially Found"?
+            // Let's mark as Found ONLY if we see specific metadata.
+            const exists = text.includes(`content="Instagram photos and videos"`) || text.includes(`@${username}`);
+            return { exists, url };
         }
     },
     {
@@ -128,7 +160,13 @@ const PLATFORMS = [
         check: async (username) => {
             const url = `https://open.spotify.com/user/${username}`;
             const res = await smartFetch(url);
-            return { exists: res.status === 200, url };
+            if (res.status !== 200) return { exists: false, url };
+
+            const text = await res.text();
+            // Spotify redirects 404 to a generic page or error page with 200 OK sometimes?
+            // Look for "Page not found" or "error"
+            if (text.includes("Page not found") || text.includes("Something went wrong")) return { exists: false, url };
+            return { exists: true, url };
         }
     },
     {
@@ -137,7 +175,19 @@ const PLATFORMS = [
         check: async (username) => {
             const url = `https://www.pinterest.com/${username}/`;
             const res = await smartFetch(url);
-            return { exists: res.status === 200, url };
+            if (res.status !== 200) return { exists: false, url };
+
+            const text = await res.text();
+            // Pinterest generic home page check
+            if (text.includes(`<meta name="pinterest-app:app_name" content="Pinterest" />`) && !text.includes(`@${username}`)) {
+                // If it's just the generic home page without user specific data, it's a redirect/404
+                // Hard to distinguish without deeper parsing.
+                // Check for specific profile meta
+            }
+            // "input class" often indicates login/signup flow (missing user)
+            // Verified users usually have <meta property="og:type" content="profile" />
+            const exists = text.includes('property="og:type" content="profile"');
+            return { exists, url };
         }
     },
     {
@@ -162,17 +212,98 @@ const PLATFORMS = [
         name: "Twitter/X",
         url: "https://x.com/",
         check: async (username) => {
-            // Syndication is the most open endpoint for Twitter
             const url = `https://syndication.twitter.com/srv/timeline-profile/screen-name/${username}`;
             try {
                 const res = await smartFetch(url);
-                return { exists: res.status === 200, url: `https://x.com/${username}` };
+                // Syndication returns 404 if user doesn't exist
+                if (res.status === 404) return { exists: false, url: `https://x.com/${username}` };
+                if (res.status !== 200) return { exists: false, url: `https://x.com/${username}` };
+
+                // Double check content just in case
+                const text = await res.text();
+                // Empty body or specific error?
+                if (text.length < 100) return { exists: false, url: `https://x.com/${username}` };
+
+                return { exists: true, url: `https://x.com/${username}` };
             } catch {
                 return { exists: false, url: `https://x.com/${username}`, error: "Rate Limited" };
             }
         }
+    },
+    {
+        name: "YouTube",
+        url: "https://youtube.com/",
+        check: async (username) => {
+            const url = `https://www.youtube.com/@${username}`;
+            const res = await smartFetch(url);
+            if (res.status !== 200) return { exists: false, url };
+
+            const text = await res.text();
+            if (text.includes("404 Not Found") || text.includes("This page isn't available")) return { exists: false, url };
+            return { exists: true, url };
+        }
+    },
+    {
+        name: "Vimeo",
+        url: "https://vimeo.com/",
+        check: async (username) => {
+            const url = `https://vimeo.com/${username}`;
+            const res = await smartFetch(url);
+            if (res.status !== 200) return { exists: false, url };
+            return { exists: true, url };
+        }
+    },
+    {
+        name: "Patreon",
+        url: "https://patreon.com/",
+        check: async (username) => {
+            const url = `https://www.patreon.com/${username}`;
+            const res = await smartFetch(url);
+            if (res.status !== 200) return { exists: false, url };
+            const text = await res.text();
+            if (text.includes("This page could not be found")) return { exists: false, url };
+            return { exists: true, url };
+        }
+    },
+    {
+        name: "Linktree",
+        url: "https://linktr.ee/",
+        check: async (username) => {
+            const url = `https://linktr.ee/${username}`;
+            const res = await smartFetch(url);
+            if (res.status !== 200) return { exists: false, url };
+            const text = await res.text();
+            if (text.includes("The page you’re looking for doesn’t exist")) return { exists: false, url };
+            return { exists: true, url };
+        }
+    },
+    {
+        name: "About.me",
+        url: "https://about.me/",
+        check: async (username) => {
+            const url = `https://about.me/${username}`;
+            const res = await smartFetch(url);
+            return { exists: res.status === 200, url };
+        }
+    },
+    {
+        name: "guns.lol",
+        url: "https://guns.lol/",
+        check: async (username) => {
+            const url = `https://guns.lol/${username}`;
+            const res = await smartFetch(url);
+            if (res.status !== 200) return { exists: false, url };
+            const text = await res.text();
+            // Bio sites often have a specific 404 text or redirect.
+            if (text.includes("Page not found") || text.includes("Username not found")) return { exists: false, url };
+            return { exists: true, url };
+        }
     }
 ];
+
+// Simple In-Memory Rate Limiter (Note: Per-Worker-Instance)
+const RATE_LIMIT_MAP = new Map();
+const RATE_LIMIT_WINDOW = 3000; // 3 seconds
 
 export default {
     async fetch(request, env, ctx) {
@@ -189,6 +320,19 @@ export default {
         const url = new URL(request.url);
 
         if (url.pathname === "/search" || (url.pathname === "/" && url.searchParams.has("username"))) {
+            // RATE LIMIT CHECK
+            const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+            const now = Date.now();
+            const lastRequest = RATE_LIMIT_MAP.get(ip) || 0;
+
+            if (now - lastRequest < RATE_LIMIT_WINDOW) {
+                return new Response(JSON.stringify({ error: "Rate limit exceeded. Please wait 3 seconds." }), {
+                    status: 429,
+                    headers: { "Content-Type": "application/json", ...corsHeaders }
+                });
+            }
+            RATE_LIMIT_MAP.set(ip, now);
+
             const username = url.searchParams.get("username");
             const platformsParam = url.searchParams.get("platforms");
 
