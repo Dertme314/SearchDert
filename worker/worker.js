@@ -32,6 +32,16 @@ const BROWSER_HEADERS = {
     "Cache-Control": "max-age=0"
 };
 
+// WAF/Bot Detection Signatures (Credits: Sherlock Project)
+const WAF_HIT_MSGS = [
+    'challenge-running', // Cloudflare
+    'challenge-error-text', // Cloudflare
+    'AwsWafIntegration', // AWS WAF
+    'perimeterxIdentifiers', // PerimeterX
+    'cloudflare-nginx',
+    'why_captcha'
+];
+
 async function smartFetch(url) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), CONFIG.TIMEOUT_MS);
@@ -48,11 +58,31 @@ async function smartFetch(url) {
             signal: controller.signal
         });
         clearTimeout(timeoutId);
+
+        // Check for WAF blocks specifically
+        if (res.status === 403 || res.status === 429) {
+            // Clone to read text without consuming original body if needed later (though we return res)
+            // Actually, we need to read it to check WAF. 
+            // BUT, if we read it here, we must create a new Response to return, or just throw WAF error.
+            // Let's just return res, but the CALLER should check for WAF signatures if status is suspicious.
+            // OR we can do a quick check here if we are willing to consume body.
+            // For now, let's keep it simple and just return res. The individual checks do the verify.
+            // Wait, to be "smart", we should check WAF here.
+            // Let's attach a "waf" property? No, Response is standard.
+            // We'll leave specific WAF checking to the platform logic or a helper.
+            return res;
+        }
+
         return res;
     } catch (error) {
         clearTimeout(timeoutId);
         throw error;
     }
+}
+
+// Helper to check for WAF signatures in text
+function isWafBlocked(text) {
+    return WAF_HIT_MSGS.some(msg => text.includes(msg));
 }
 
 const PLATFORMS = [
@@ -87,6 +117,7 @@ const PLATFORMS = [
             if (res.status !== 200) return { exists: false, url: `https://twitch.tv/${username}` };
 
             const text = await res.text();
+            if (isWafBlocked(text)) return { exists: false, url, error: "WAF Blocked" };
             // Expanded checks for "cam" or other short names that might return generic pages
             // "channel-header" usually exists on mobile profiles
             const exists = text.includes(`"name":"${username}"`) || text.includes(`content="${username}`) || text.includes("channel-header");
@@ -101,6 +132,7 @@ const PLATFORMS = [
             const res = await smartFetch(url);
             if (res.status !== 200) return { exists: false, url };
             const text = await res.text();
+            if (isWafBlocked(text)) return { exists: false, url, error: "WAF Blocked" };
             return { exists: !text.includes("The specified profile could not be found"), url };
         }
     },
@@ -152,6 +184,7 @@ const PLATFORMS = [
             const res = await smartFetch(url);
             if (res.status !== 200) return { exists: false, url };
             const text = await res.text();
+            if (isWafBlocked(text)) return { exists: false, url, error: "WAF Blocked" };
 
             if (text.includes("<title>Instagram</title>")) return { exists: false, url, error: "Login Wall" };
             if (text.includes("Page Not Found")) return { exists: false, url };
@@ -169,6 +202,7 @@ const PLATFORMS = [
             const res = await smartFetch(url);
             if (res.status !== 200) return { exists: false, url };
             const text = await res.text();
+            if (isWafBlocked(text)) return { exists: false, url, error: "WAF Blocked" };
             if (text.includes("Page not found") || text.includes("Something went wrong")) return { exists: false, url };
             return { exists: true, url };
         }
@@ -181,6 +215,7 @@ const PLATFORMS = [
             const res = await smartFetch(url);
             if (res.status !== 200) return { exists: false, url };
             const text = await res.text();
+            if (isWafBlocked(text)) return { exists: false, url, error: "WAF Blocked" };
 
             // Check for profile type
             const exists = text.includes('property="og:type" content="profile"') || text.includes(`"username":"${username}"`);
@@ -216,6 +251,7 @@ const PLATFORMS = [
                 if (res.status !== 200) return { exists: false, url: `https://x.com/${username}` };
 
                 const text = await res.text();
+                if (isWafBlocked(text)) return { exists: false, url: `https://x.com/${username}`, error: "WAF Blocked" };
                 if (text.length < 100) return { exists: false, url: `https://x.com/${username}` };
 
                 return { exists: true, url: `https://x.com/${username}` };
@@ -232,6 +268,7 @@ const PLATFORMS = [
             const res = await smartFetch(url);
             if (res.status !== 200) return { exists: false, url };
             const text = await res.text();
+            if (isWafBlocked(text)) return { exists: false, url, error: "WAF Blocked" };
             // YouTube 404 detection
             if (text.includes("404 Not Found") || text.includes("This page isn't available")) return { exists: false, url };
             return { exists: true, url };
@@ -281,6 +318,175 @@ const PLATFORMS = [
         }
     },
     {
+        name: "TikTok",
+        url: "https://www.tiktok.com/@{}",
+        check: async (username) => {
+            const url = `https://www.tiktok.com/@${username}`;
+            const res = await smartFetch(url);
+            if (res.status === 404) return { exists: false, url };
+            const text = await res.text();
+            if (isWafBlocked(text)) return { exists: false, url, error: "WAF Blocked" };
+            if (text.includes("Couldn't find this account")) return { exists: false, url };
+            return { exists: res.status === 200, url };
+        }
+    },
+    {
+        name: "Spotify",
+        url: "https://open.spotify.com/user/{}",
+        check: async (username) => {
+            const url = `https://open.spotify.com/user/${username}`;
+            const res = await smartFetch(url);
+            if (res.status === 404) return { exists: false, url };
+            // Spotify often redirects to /search on fail, or 404s.
+            if (res.url.includes("/search")) return { exists: false, url };
+            return { exists: res.status === 200, url };
+        }
+    },
+    {
+        name: "SoundCloud",
+        url: "https://soundcloud.com/{}",
+        check: async (username) => {
+            const url = `https://soundcloud.com/${username}`;
+            const res = await smartFetch(url);
+            if (res.status === 404) return { exists: false, url };
+            return { exists: res.status === 200, url };
+        }
+    },
+    {
+        name: "DeviantArt",
+        url: "https://www.deviantart.com/{}",
+        check: async (username) => {
+            const url = `https://www.deviantart.com/${username}`;
+            const res = await smartFetch(url);
+            if (res.status === 404) return { exists: false, url };
+            if (res.status >= 500) return { exists: false, url, error: "Server Error" };
+            // DeviantArt specific check
+            const text = await res.text();
+            if (isWafBlocked(text)) return { exists: false, url, error: "WAF Blocked" };
+            if (text.includes("Deactivated Account")) return { exists: false, url };
+            return { exists: res.status === 200, url };
+        }
+    },
+    {
+        name: "Wattpad",
+        url: "https://www.wattpad.com/user/{}",
+        check: async (username) => {
+            const url = `https://www.wattpad.com/user/${username}`;
+            const res = await smartFetch(url);
+            if (res.status === 404) return { exists: false, url };
+            return { exists: res.status === 200, url };
+        }
+    },
+    {
+        name: "Venmo",
+        url: "https://account.venmo.com/u/{}",
+        check: async (username) => {
+            const url = `https://account.venmo.com/u/${username}`;
+            const res = await smartFetch(url);
+            if (res.status === 404) return { exists: false, url };
+            return { exists: res.status === 200, url };
+        }
+    },
+    {
+        name: "CashApp",
+        url: "https://cash.app/${}",
+        check: async (username) => {
+            const url = `https://cash.app/$${username}`;
+            const res = await smartFetch(url);
+            if (res.status === 404) return { exists: false, url };
+            return { exists: res.status === 200, url };
+        }
+    },
+    {
+        name: "Telegram",
+        url: "https://t.me/{}",
+        check: async (username) => {
+            const url = `https://t.me/${username}`;
+            const res = await smartFetch(url);
+            const text = await res.text();
+            // Telegram returns 200 OK even for non-existent users, but with specific text
+            if (text.includes('<div class="tgme_page_title">') && !text.includes('If you have <strong>Telegram</strong>, you can contact <a href="tg://resolve?domain=')) {
+                if (text.includes('<div class="tgme_page_extra">') && text.includes("subscribers")) return { exists: true, url }; // Channel
+                if (text.includes('<div class="tgme_page_title">') && text.includes(username)) return { exists: true, url }; // User
+            }
+            if (text.includes('<div class="tgme_page_description">') || text.includes('<div class="tgme_page_extra">')) {
+                return { exists: true, url };
+            }
+            return { exists: false, url };
+        }
+    },
+    {
+        name: "Medium",
+        url: "https://medium.com/@{}",
+        check: async (username) => {
+            const url = `https://medium.com/@${username}`;
+            const res = await smartFetch(url);
+            if (res.status === 404) return { exists: false, url };
+            return { exists: res.status === 200, url };
+        }
+    },
+    {
+        name: "Replit",
+        url: "https://replit.com/@{}",
+        check: async (username) => {
+            const url = `https://replit.com/@${username}`;
+            const res = await smartFetch(url);
+            if (res.status === 404) return { exists: false, url };
+            return { exists: res.status === 200, url };
+        }
+    },
+    {
+        name: "Scratch",
+        url: "https://scratch.mit.edu/users/{}",
+        check: async (username) => {
+            const url = `https://scratch.mit.edu/users/${username}`;
+            const res = await smartFetch(url);
+            if (res.status === 404) return { exists: false, url };
+            return { exists: res.status === 200, url };
+        }
+    },
+    {
+        name: "Wikipedia",
+        url: "https://en.wikipedia.org/wiki/User:{}",
+        check: async (username) => {
+            const url = `https://en.wikipedia.org/wiki/User:${username}`;
+            const res = await smartFetch(url);
+            if (res.status === 404) return { exists: false, url };
+            return { exists: res.status === 200, url };
+        }
+    },
+    {
+        name: "HackerNews",
+        url: "https://news.ycombinator.com/user?id={}",
+        check: async (username) => {
+            const url = `https://news.ycombinator.com/user?id=${username}`;
+            const res = await smartFetch(url);
+            const text = await res.text();
+            if (text.includes("No such user")) return { exists: false, url };
+            return { exists: res.status === 200, url };
+        }
+    },
+    {
+        name: "Bandcamp",
+        url: "https://bandcamp.com/{}",
+        check: async (username) => {
+            const url = `https://bandcamp.com/${username}`;
+            const res = await smartFetch(url);
+            if (res.status === 404) return { exists: false, url };
+            return { exists: res.status === 200, url };
+        }
+    },
+    {
+        name: "Flipboard",
+        url: "https://flipboard.com/@{}",
+        check: async (username) => {
+            const url = `https://flipboard.com/@${username}`;
+            const res = await smartFetch(url);
+            if (res.status === 404) return { exists: false, url };
+            return { exists: res.status === 200, url };
+        }
+    },
+    {
         name: "guns.lol",
         url: "https://guns.lol/",
         check: async (username) => {
@@ -295,6 +501,7 @@ const PLATFORMS = [
                 }
 
                 const text = await res.text();
+                if (isWafBlocked(text)) return { exists: false, url, error: "WAF Blocked" };
                 // Guns.lol specific 404 content
                 if (text.includes("Claim this username") || text.includes("Username not found")) return { exists: false, url };
                 return { exists: true, url };
@@ -330,7 +537,7 @@ export default {
             const lastRequest = RATE_LIMIT_MAP.get(ip) || 0;
 
             if (now - lastRequest < RATE_LIMIT_WINDOW) {
-                return new Response(JSON.stringify({ error: "Rate limit exceeded. Please wait 3 seconds." }), {
+                return new Response(JSON.stringify({ error: "Rate limit exceeded. Please wait 3 seconds." }, null, 2), {
                     status: 429,
                     headers: { "Content-Type": "application/json", ...corsHeaders }
                 });
@@ -343,7 +550,7 @@ export default {
             // SECURITY: Input Validation / Sanitization
             // prevents injection attacks and blocks invalid username formats
             if (!username || !/^[a-zA-Z0-9._-]{1,30}$/.test(username)) {
-                return new Response(JSON.stringify({ error: "Invalid username format. Use letters, numbers, dots, dashes, or underscores." }), {
+                return new Response(JSON.stringify({ error: "Invalid username format. Use letters, numbers, dots, dashes, or underscores." }, null, 2), {
                     status: 400,
                     headers: { "Content-Type": "application/json", ...corsHeaders }
                 });
@@ -376,7 +583,7 @@ export default {
                 results.push(...batchResults);
             }
 
-            return new Response(JSON.stringify({ results }), {
+            return new Response(JSON.stringify({ results }, null, 2), {
                 headers: {
                     "Content-Type": "application/json",
                     "Cache-Control": `public, max-age=${CONFIG.CACHE_TTL}`,
@@ -385,7 +592,7 @@ export default {
             });
         }
 
-        return new Response(JSON.stringify({ message: "SearchDert API Secured" }), {
+        return new Response(JSON.stringify({ message: "SearchDert API Secured" }, null, 2), {
             headers: { "Content-Type": "application/json", ...corsHeaders }
         });
     },

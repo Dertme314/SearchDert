@@ -1,5 +1,12 @@
 const WORKER_URL = "https://searchdert-api.werewould4.workers.dev/search";
-const PLATFORMS = ["GitHub", "Reddit", "Steam", "Twitch", "Instagram", "Roblox", "TikTok", "Spotify", "Pinterest", "Twitter/X", "SoundCloud", "Dev.to", "YouTube", "Vimeo", "Patreon", "Linktree", "About.me", "guns.lol"];
+const PLATFORMS = [
+    "GitHub", "Reddit", "Steam", "Twitch", "Instagram", "Roblox",
+    "TikTok", "Spotify", "Pinterest", "Twitter/X", "SoundCloud",
+    "DeviantArt", "Wattpad", "Venmo", "CashApp", "Telegram",
+    "Medium", "Replit", "Scratch", "Wikipedia", "HackerNews",
+    "Bandcamp", "Flipboard", "Dev.to", "YouTube", "Vimeo",
+    "Patreon", "Linktree", "About.me", "guns.lol"
+];
 
 document.addEventListener("DOMContentLoaded", () => {
     // Reactive Background: Track Mouse
@@ -16,25 +23,45 @@ document.addEventListener("DOMContentLoaded", () => {
     const statusMsg = document.getElementById("status-msg");
     const btnAll = document.getElementById("btn-all");
     const btnNone = document.getElementById("btn-none");
+    const platformFilter = document.getElementById("platform-filter");
 
     // Initialize Checkboxes
-    PLATFORMS.forEach(p => {
+    PLATFORMS.sort().forEach(p => {
         const label = document.createElement("label");
         label.className = "checkbox-label";
         label.innerHTML = `
             <input type="checkbox" value="${p}" checked>
-            ${p}
+            <span>${p}</span>
         `;
         platformList.appendChild(label);
     });
 
-    // Select All/None
-    btnAll.addEventListener("click", () => {
-        document.querySelectorAll("input[type='checkbox']").forEach(cb => cb.checked = true);
+    // Platform Filter Logic
+    platformFilter.addEventListener("input", (e) => {
+        const term = e.target.value.toLowerCase();
+        const labels = platformList.querySelectorAll(".checkbox-label");
+        labels.forEach(label => {
+            const text = label.textContent.toLowerCase();
+            label.style.display = text.includes(term) ? "flex" : "none";
+        });
     });
 
+    // Select All/None
+    btnAll.addEventListener("click", () => {
+        const visibleCHECKBOXES = Array.from(platformList.querySelectorAll(".checkbox-label"))
+            .filter(l => l.style.display !== "none")
+            .map(l => l.querySelector("input"));
+
+        visibleCHECKBOXES.forEach(cb => cb.checked = true);
+    });
+
+    // Deselect All matches current filter
     btnNone.addEventListener("click", () => {
-        document.querySelectorAll("input[type='checkbox']").forEach(cb => cb.checked = false);
+        const visibleCHECKBOXES = Array.from(platformList.querySelectorAll(".checkbox-label"))
+            .filter(l => l.style.display !== "none")
+            .map(l => l.querySelector("input"));
+
+        visibleCHECKBOXES.forEach(cb => cb.checked = false);
     });
 
     // Search Logic
