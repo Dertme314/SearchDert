@@ -1,0 +1,8 @@
+
+# Cloudflare Worker / Wrangler
+.wrangler
+.dev.vars
+dist
+node_modules
+package-lock.json
+worker-namespace-id

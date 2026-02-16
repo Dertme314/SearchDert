@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -9,6 +10,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
 </head>
+
 <body>
     <div class="container">
         <header>
@@ -19,13 +21,15 @@
         <main class="main-layout">
             <aside class="sidebar">
                 <div class="panel">
-                    <h3>Targets</h3>
-                    <div class="actions">
-                        <button id="btn-all" class="btn-small">All</button>
-                        <button id="btn-none" class="btn-small">None</button>
-                    </div>
-                    <div id="platform-list" class="platform-list">
-                        <!-- Populated by JS -->
+                    <div class="panel-inner">
+                        <h3>Targets</h3>
+                        <div class="actions">
+                            <button id="btn-all" class="btn-small">All</button>
+                            <button id="btn-none" class="btn-small">None</button>
+                        </div>
+                        <div id="platform-list" class="platform-list">
+                            <!-- Populated by JS -->
+                        </div>
                     </div>
                 </div>
             </aside>
@@ -46,4 +50,5 @@
     </div>
     <script src="script.js"></script>
 </body>
+
 </html>

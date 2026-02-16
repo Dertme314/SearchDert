@@ -1,12 +1,13 @@
-
-// Configuration
-// REPLACE THIS WITH YOUR DEPLOYED WORKER URL
-const WORKER_URL = "http://localhost:8787/search";
-// Example: const WORKER_URL = "https://osint.werewould4.workers.dev/search";
-
+const WORKER_URL = "https://searchdert-api.werewould4.workers.dev/";
 const PLATFORMS = ["GitHub", "Reddit", "Steam", "Twitch", "Instagram", "Roblox", "TikTok", "Spotify", "Pinterest", "Twitter/X", "SoundCloud", "Dev.to"];
 
 document.addEventListener("DOMContentLoaded", () => {
+    // Reactive Background: Track Mouse
+    document.addEventListener("mousemove", (e) => {
+        document.body.style.setProperty("--mouse-x", `${e.clientX}px`);
+        document.body.style.setProperty("--mouse-y", `${e.clientY}px`);
+    });
+
     const platformList = document.getElementById("platform-list");
     const searchForm = document.getElementById("search-form");
     const usernameInput = document.getElementById("username-input");
