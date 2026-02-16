@@ -1,0 +1,7 @@
+name = "searchdert-api"
+main = "worker.js"
+compatibility_date = "2024-02-08"
+
+# To deploy to your custom domain, you'll need to configure routes in Cloudflare Dashboard
+# or add a route here if your zone is properly set up in Wrangler.
+# route = { pattern = "osint.werewould4.workers.dev", custom_domain = true }

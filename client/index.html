@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SearchDert | OSINT Tool</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>SearchDert</h1>
+            <p class="subtitle">OSINT Username Search Tool</p>
+        </header>
+
+        <main class="main-layout">
+            <aside class="sidebar">
+                <div class="panel">
+                    <h3>Targets</h3>
+                    <div class="actions">
+                        <button id="btn-all" class="btn-small">All</button>
+                        <button id="btn-none" class="btn-small">None</button>
+                    </div>
+                    <div id="platform-list" class="platform-list">
+                        <!-- Populated by JS -->
+                    </div>
+                </div>
+            </aside>
+
+            <section class="content">
+                <form id="search-form" class="search-box">
+                    <input type="text" id="username-input" placeholder="Enter username..." autocomplete="off">
+                    <button type="submit" id="search-btn">SEARCH</button>
+                </form>
+
+                <div id="status-msg" class="status-msg hidden"></div>
+
+                <div id="results-container" class="results-grid">
+                    <!-- Results go here -->
+                </div>
+            </section>
+        </main>
+    </div>
+    <script src="script.js"></script>
+</body>
+</html>
